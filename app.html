@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Informe de Normalización de Inventario</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+        }
+        .summary-card {
+            background-color: white;
+            border-radius: 0.75rem;
+            padding: 1.5rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+            transition: transform 0.2s, box-shadow 0.2s;
+            border: 1px solid #e2e8f0; /* slate-200 */
+        }
+        .summary-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.07), 0 4px 6px -4px rgb(0 0 0 / 0.07);
+        }
+        .table-container { max-height: 70vh; overflow: auto; border: 1px solid #e2e8f0; border-radius: 0.5rem; }
+        table { border-collapse: separate; border-spacing: 0; }
+        table thead th { position: sticky; top: 0; background-color: #f1f5f9; z-index: 20; border-bottom: 1px solid #e2e8f0; }
+        table tbody td:first-child { position: sticky; left: 0; z-index: 10; }
+        table thead th:first-child { position: sticky; left: 0; z-index: 30; }
+        table tfoot th, table tfoot td { position: sticky; bottom: 0; background-color: #f1f5f9; z-index: 20; font-weight: 600; border-top: 2px solid #e2e8f0; }
+        table tfoot th:first-child { position: sticky; left: 0; z-index: 30; }
+        table th, table td { border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+        table th:last-child, table td:last-child { border-right: 0; }
+        table tbody tr:last-child td, table tfoot tr:last-child th, table tfoot tr:last-child td { border-bottom: 0; }
+        .lab-name-cell { background-color: #ffffff; }
+        thead .lab-name-cell { background-color: #f1f5f9; }
+        .status-en-proceso { background-color: #fef9c3; }
+        .status-en-revision { background-color: #fede8a; }
+        .status-normalizado { background-color: #dcfce7; }
+        .status-no-aplica { background-color: #e5e7eb; }
+        select, input[type="date"], input[type="text"], textarea { padding: 0.25rem 0.5rem; border-radius: 0.375rem; border: 1px solid #cbd5e1; min-width: 120px; }
+        #review-table .review-code-input { width: 300px; }
+        #review-table .review-observation-input { width: 100%; min-width: 300px; }
+        #review-table textarea.review-input { resize: none; overflow-y: hidden; min-height: 38px; line-height: 1.5; }
+        #loading-indicator { display: none; /* Oculto por defecto */ }
+        body.loading #loading-indicator { display: flex; }
+        body.loading #app { display: none; }
+        @media print {
+            @page { size: landscape; margin: 1cm; }
+            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body:not(.printing-review) * { visibility: hidden; }
+            body:not(.printing-review) .print-area, 
+            body:not(.printing-review) .print-area * { visibility: visible; }
+            body:not(.printing-review) .print-area { position: absolute; left: 0; top: 0; width: 100%; }
+            .print-area h1, .print-area .report-date { text-align: center; }
+            .no-print { display: none !important; }
+            .table-container { max-height: none !important; overflow: visible !important; border: none !important; }
+            table { font-size: 7pt; width: 100%; border-collapse: collapse; border-spacing: 0; }
+            th, td { border: 1px solid #cccccc !important; padding: 3px !important; position: static !important; }
+            .lab-name-cell { word-break: normal !important; white-space: normal !important; }
+            .status-en-proceso { background-color: #fef9c3 !important; }
+            .status-en-revision { background-color: #fede8a !important; }
+            .status-normalizado { background-color: #dcfce7 !important; }
+            .status-no-aplica { background-color: #e5e7eb !important; }
+            .summary-card { box-shadow: none !important; border: 1px solid #cccccc !important; break-inside: avoid; }
+            #summary-section { display: flex; gap: 1rem; justify-content: center; margin-top: 1rem; }
+            body.printing-review > * { visibility: hidden; }
+            body.printing-review #review-section,
+            body.printing-review #review-section * { visibility: visible; }
+            body.printing-review #review-section { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; }
+            body.printing-review .no-print,
+            body.printing-review #review-section button { display: none !important; }
+            body.printing-review .print-only { display: block !important; visibility: visible !important; font-size: 9pt; }
+            body.printing-review #review-table td { word-break: break-word; white-space: normal !important; }
+            body.printing-review h2 { font-size: 1.5rem; text-align: center; margin-bottom: 1rem; }
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="loading-indicator" class="fixed inset-0 bg-white/80 z-50 flex-col items-center justify-center">
+        <svg class="animate-spin h-10 w-10 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+        <p class="mt-4 text-slate-600 font-semibold">Cargando datos desde el servidor...</p>
+    </div>
+
+    <div id="app" class="max-w-7xl mx-auto">
+        <header class="mb-8 pb-4 border-b flex justify-between items-center no-print">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-800">Informe de Normalización de Inventario</h1>
+                <p class="text-slate-500 mt-1">Panel de control para el seguimiento de la normalización por laboratorio y local.</p>
+            </div>
+            <a href="index.html" class="text-sm text-blue-600 hover:underline">&larr; Volver a Inicio</a>
+        </header>
+
+        <div id="summary-section" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            </div>
+
+        <div id="status-dashboard" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8 no-print">
+            </div>
+        
+        <div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4 no-print">
+            <div class="w-full md:w-1/3">
+                <input type="text" id="searchInput" placeholder="Buscar laboratorio..." class="w-full px-4 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+            </div>
+            <div id="controls" class="flex flex-wrap gap-2">
+                <button id="saveButton" class="w-full md:w-auto flex items-center justify-center gap-2 bg-blue-600 text-white font-bold py-2 px-5 rounded-lg hover:bg-blue-700 active:bg-blue-800 transition-all shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M2 1a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H9.5a1 1 0 0 0-1 1v4.5h2a.5.5 0 0 1 .354.854l-2.5 2.5a.5.5 0 0 1-.708 0l-2.5-2.5A.5.5 0 0 1 5.5 6.5h2V2a2 2 0 0 1 2-2H14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h2.5a.5.5 0 0 1 0 1z"/></svg>
+                    Guardar
+                </button>
+                 <button id="exportButton" class="w-full md:w-auto flex items-center justify-center gap-2 bg-teal-600 text-white font-bold py-2 px-5 rounded-lg hover:bg-teal-700 active:bg-teal-800 transition-all shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
+                    Exportar
+                </button>
+                <button id="importButton" class="w-full md:w-auto flex items-center justify-center gap-2 bg-indigo-600 text-white font-bold py-2 px-5 rounded-lg hover:bg-indigo-700 active:bg-indigo-800 transition-all shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M.5 9.9a.5.5 0 0 1 .5-.5h2.5a.5.5 0 0 1 0 1H1v1.5a.5.5 0 0 1-1 0v-2zM12 .5a.5.5 0 0 1 .5.5v2h2.5a.5.5 0 0 1 0 1H13v1.5a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 12 .5zM.5 3.9a.5.5 0 0 1 .5-.5h2.5a.5.5 0 0 1 0 1H1v1.5a.5.5 0 0 1-1 0v-2z"/><path d="M11.354 1.646a.5.5 0 0 1 0 .708L8.707 5H12.5A.5.5 0 0 1 13 5.5v.034l-2.5 2.5a.5.5 0 0 1-.708 0L8.5 6.366V9.5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1-.5-.5V6.366L3.207 8.034a.5.5 0 0 1-.708 0L.5 6.034V5.5A.5.5 0 0 1 1 5h3.793L1.646 1.854a.5.5 0 1 1 .708-.708L4.5 3.293 6.354 1.44a.5.5 0 0 1 .708 0L9.5 3.793 11.354 1.646z"/></svg>
+                    Importar
+                </button>
+                 <input type="file" id="importFile" class="hidden" accept=".json">
+                <button id="printButton" class="w-full md:w-auto flex items-center justify-center gap-2 bg-gray-600 text-white font-bold py-2 px-5 rounded-lg hover:bg-gray-700 active:bg-gray-800 transition-all shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M5 1a2 2 0 0 0-2 2v1h10V3a2 2 0 0 0-2-2H5zm5 8H6a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1z"/><path d="M0 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1v-2a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2H2a2 2 0 0 1-2-2V7zm2.5 1a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"/></svg>
+                    Imprimir
+                </button>
+            </div>
+        </div>
+
+        <div class="bg-white rounded-lg shadow-sm overflow-hidden no-print">
+            <div class="table-container">
+                <table id="inventory-table" class="min-w-full">
+                    <thead class="bg-slate-100"></thead>
+                    <tbody class="bg-white"></tbody>
+                    <tfoot class="bg-slate-100"></tfoot>
+                </table>
+            </div>
+        </div>
+
+        <section id="review-section" class="mt-10 hidden">
+            </section>
+    </div>
+    
+    <div id="print-content" class="hidden print-area"></div>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', async function() {
+        // --- CONFIG & STATE ---
+        const APP_MODE = new URLSearchParams(window.location.search).get('mode') || 'visor';
+        const locations = ["ALDUNATE", "AV. ARGENTINA", "AV. URMENETA", "BALMACEDA", "BELLAVISTA", "BENAVENTE", "CAUPOLICÁN", "CONDELL", "CONSTITUCIÓN", "DIEGO PORTALES", "MANUEL BULNES", "MONJITAS OTE.", "PRAT", "VICUÑA MACKENNA"];
+        const laboratories = ["3M", "ABBOT", "ACCESORIOS BEBE", "ACCESORIOS MEDICOS", "ACCESORIOS VARIOS", "ALCON", "ALIMENTOS", "ALIMENTOS CORDILLERA", "ALLERGAN", "ALONDRA", "ALPES CHEMIE", "ALQUIMIA PHARMA", "AMERICAN NUTRITION", "ANC", "ANDROMACO", "ARAMA", "ARENSBURG", "ASCEND", "ASPEN CHILE", "ASTRAZENECA", "AURA VITALIS", "AVENE", "AVENT", "AXON-PHARMA", "B. BRAUN", "B.D.H.", "BAGO", "BAUSCH & LOMB", "BAYER", "BAYER ETICO", "BAYER VET", "BEAPHAR.ES", "BEIERSDORF", "BENETTON", "BEST HOUSE", "BEST HOUSE LTDA", "BIC", "BIO PAS S.A", "BIODERMA", "BIOSANO", "BIOSYNTEC", "BIOTOSCANA", "BLUNDING", "BOEHRINGER I", "BSN MEDICAL", "CASSARA", "CCU", "CHEMOPHARMA", "CHICOLASTIC", "CMPC", "CNP", "COLGATE-PALMOLIVE", "COM&DIST.6IXPACK.SPA", "CONFITES", "COSMETICA", "COSBAR", "COSMETICA NACIONAL", "CURAESPRING", "DAVIS", "DEMEX MEDICAL", "DENTAID", "DESFAR", "DEUTSCHE PHARMA", "DFM PHARMA", "DIFEM", "DIFEM.CARE LAB. S.A", "DR REDDYS", "DRAG PHARMA", "DROGUERIA HOFMANN", "DUCRAY", "DUKAY", "DURANDIN", "EDGEWELL CHILE", "ELI LILLY", "EMUCHILE S.A.", "ESP. OFTALMOLOGICAS", "ESSITY CHILE S.A.", "ETEX", "ETHON", "ETIENNE", "EUCERIN", "EUROFARMA", "FARMACIA", "EUROFARMA ETICO", "EXELTIS CHILE", "FAES FARMA", "FAMILY SET", "FARMO QUIMICA", "FARMODENTAL", "FEELDERM", "FERRER CHILE SA", "FERRING", "FLEXPHARMA", "FOUCHARD", "FRESENIUS KABIS", "GADOR", "GALDERMA", "GALENICUM", "GARDEN HOUSE", "GEDEON RICHTER", "GELATTI", "GENERICOS", "GENOMMA LAB", "GERMAN ENERGY", "GLAXO", "GOZO FLA\u0084O", "GRUNENTHAL", "GRUPO FAMILIA", "GSK CONSUMER", "GSK PHARMA", "HEEL", "HETERO LABS.", "HIGIECLIN", "HOFMANN", "HOSPIFARMA", "INDOPHARMA", "INSUMOS", "INTERPHARMA", "INVERLAR S.P.A", "ISDIN", "ITF FARMA CHILE", "JANSSEN-CILAG", "JOHNSON&JOHNSON", "JONHSON", "KADUS", "KARUN LIFE", "KENDAL", "KEY COMPANY", "KIMBERLY CLARK", "KNOP", "L'OREAL", "LA ROCHE POSAY", "LAB BALLERINA", "LAB. CHILE", "LAB. JUMEX", "LAB. PREVENCION E HG", "LABACH", "LABOCOCH", "LABOMED", "LAFEDAR", "MAAM", "MAKE UP BY SPA BE", "MAVER", "MAYBELLINE", "MEDIPHARMA", "MEGALABS CHILE", "MEGAPHARMA", "MERCK", "MERCK SHARP & D", "MINTLAB", "MODERMA", "MONSTER ENERGY CHILE", "MONTBLANC", "MSD CHILE", "MUNNICH PHARMA", "MYLAN", "NATURALOE", "NEILMED", "NESTLE", "NIPRO", "NOVARTIS", "NOVO NORDISK", "NOVOFARMA SERVICE SA", "NOVOPLOS", "NOW FOODS", "NUTRA PHARM", "NUTRACOM S.A", "NUTRARTIS", "OKF", "OPHIA", "OPHTHA", "OPKO CHILE SA", "P&G CONSUMO", "P&G FARMA", "PAHARMARIS MSN", "PASTEUR", "PBH-FAES FARMA", "PERFUMERIA", "PETRIZZIO", "PFIZER", "PHARMA INVESTI", "PHARMACORP", "PHARMATECH", "PHARMAVITA", "PHYTO PHARMA", "PINNACLE", "PISA FARMACEUTICA", "PNV", "POEN", "PPD", "PRAGA", "PRATER", "PRATER CONSUMO", "PROBIOTIX", "PROCTER & GAMBLE CL", "PRODUCTOS NATURALES", "PUIG", "RAFFO", "RAVE PHARMA", "RECALCINE", "RECETARIO", "RECETARIO MAGISTRAL", "RECKITT BENCKISER", "REDBULL", "REUTTER", "ROCHE", "RONGRONG", "ROYAL PHARMA", "SANAX S.A.", "SANITAS", "SANOFI", "SANOFI AVENTIS", "SANTE PHARMA", "SANULAC", "SAVAL", "SCL", "SERCOFAR S.A.", "SEVEN PHARMA", "SILESIA", "SIN CLASIFICAR", "SIN LABORATORIO", "SMB FARMA", "SOCOFAR S.A.", "SOFTYS", "SOPHIA", "SPRINGLIFE", "SPRINGWAY", "SUPLALIM", "SYNTHON", "TECNOFARMA", "TERVIS", "THE COCA COLA COMP", "THEA", "TRIANON", "TRIM", "UNILEVER", "UNILEVER CH LTDA", "URSAPHARM", "VALMA", "VETERINARIA", "VICHY", "VITALAB", "VITALITY", "VIVUNT PHARMA", "VOGUE", "XIMENA POLANCO", "ZOETIS"];
+        let matrixState = {};
+
+        // --- NETLIFY FUNCTIONS API ---
+        
+        async function fetchData() {
+            try {
+                const response = await fetch('/.netlify/functions/obtenerMatriz');
+                if (!response.ok) throw new Error(`Error del servidor: ${response.statusText}`);
+                const data = await response.json();
+                return data;
+            } catch (error) {
+                console.error("Error al obtener datos:", error);
+                alert("No se pudieron cargar los datos. Revisa la conexión o contacta al administrador.");
+                return null;
+            }
+        }
+
+        async function saveData(data) {
+            try {
+                const response = await fetch('/.netlify/functions/guardarMatriz', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data),
+                });
+                if (!response.ok) throw new Error(`Error del servidor: ${response.statusText}`);
+                return true;
+            } catch (error) {
+                console.error("Error al guardar datos:", error);
+                alert("No se pudieron guardar los cambios. Revisa la conexión.");
+                return false;
+            }
+        }
+
+        async function importData(data) {
+            try {
+                const response = await fetch('/.netlify/functions/importarDatos', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data),
+                });
+                if (!response.ok) throw new Error(`Error del servidor: ${response.statusText}`);
+                return true;
+            } catch (error) {
+                console.error("Error al importar datos:", error);
+                alert("Error al importar los datos en el servidor.");
+                return false;
+            }
+        }
+        
+        // --- INITIALIZATION & RENDERING ---
+        
+        function initializeState() {
+            const defaultState = { status: 'En proceso', date: null, reviewDate: null, observation: '', reviewCode: '' };
+            laboratories.forEach(lab => {
+                if (!matrixState[lab]) matrixState[lab] = {};
+                locations.forEach(loc => {
+                    matrixState[lab][loc] = { ...defaultState, ...(matrixState[lab]?.[loc] || {}) };
+                });
+            });
+        }
+
+        function renderAll() {
+            renderSummaryCards();
+            renderTable();
+            updateAllSummaries();
+            applyUIMode();
+        }
+
+        function renderSummaryCards() {
+            document.getElementById('summary-section').innerHTML = `
+                <div class="summary-card">
+                    <h3 class="text-sm font-semibold text-slate-500">Total Laboratorios</h3>
+                    <p id="total-labs" class="text-3xl font-bold text-slate-800 mt-2">0</p>
+                </div>
+                <div class="summary-card">
+                    <h3 class="text-sm font-semibold text-slate-500">Celdas Normalizadas</h3>
+                    <p id="normalized-labs" class="text-3xl font-bold text-green-600 mt-2">0</p>
+                </div>
+                <div class="summary-card">
+                    <h3 class="text-sm font-semibold text-slate-500">% Avance (sobre celdas aplicables)</h3>
+                    <p id="normalized-percentage" class="text-3xl font-bold text-green-600 mt-2">0%</p>
+                </div>`;
+            
+            document.getElementById('status-dashboard').innerHTML = `
+                <div class="summary-card border-l-4 border-amber-400">
+                    <h3 class="text-sm font-semibold text-slate-500">En Revisión</h3>
+                    <p id="review-count" class="text-3xl font-bold text-amber-500 mt-2">0</p>
+                </div>
+                <div class="summary-card border-l-4 border-yellow-400">
+                    <h3 class="text-sm font-semibold text-slate-500">En Proceso</h3>
+                    <p id="process-count" class="text-3xl font-bold text-yellow-500 mt-2">0</p>
+                </div>
+                <div class="summary-card border-l-4 border-gray-400">
+                    <h3 class="text-sm font-semibold text-slate-500">No Aplica</h3>
+                    <p id="na-count" class="text-3xl font-bold text-gray-500 mt-2">0</p>
+                </div>`;
+        }
+
+        function renderTable() {
+            const tableHead = document.querySelector('#inventory-table thead');
+            const tableBody = document.querySelector('#inventory-table tbody');
+            const tableFoot = document.querySelector('#inventory-table tfoot');
+            let headerHtml = '<tr><th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider w-48 lab-name-cell">Laboratorio</th>';
+            locations.forEach(loc => {
+                headerHtml += `<th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">${loc}</th>`;
+            });
+            headerHtml += '</tr>';
+            tableHead.innerHTML = headerHtml;
+
+            let bodyHtml = '';
+            laboratories.forEach(lab => {
+                bodyHtml += `<tr data-lab="${lab}">`;
+                bodyHtml += `<td class="px-4 py-3 text-sm font-medium text-slate-800 w-48 lab-name-cell">${lab}</td>`;
+                locations.forEach(loc => {
+                    const cellState = matrixState[lab][loc];
+                    const statusClass = `status-${cellState.status.toLowerCase().replace(' ', '-')}`;
+                    const normalizedDateValue = cellState.date ? `value="${cellState.date}"` : '';
+                    const normalizedDateHidden = cellState.status !== 'Normalizado' ? 'hidden' : '';
+                    const reviewDateValue = cellState.reviewDate ? `value="${cellState.reviewDate}"` : '';
+                    const reviewDateHidden = cellState.status !== 'En revisión' ? 'hidden' : '';
+
+                    bodyHtml += `
+                        <td class="px-4 py-2 text-sm text-slate-600 ${statusClass}" data-lab="${lab}" data-loc="${loc}">
+                            <div class="flex flex-col items-start gap-1">
+                                <select class="status-selector no-print" data-lab="${lab}" data-loc="${loc}">
+                                    <option value="En proceso" ${cellState.status === 'En proceso' ? 'selected' : ''}>En proceso</option>
+                                    <option value="En revisión" ${cellState.status === 'En revisión' ? 'selected' : ''}>En revisión</option>
+                                    <option value="Normalizado" ${cellState.status === 'Normalizado' ? 'selected' : ''}>Normalizado</option>
+                                    <option value="No aplica" ${cellState.status === 'No aplica' ? 'selected' : ''}>No aplica</option>
+                                </select>
+                                <input type="date" class="date-input-normalized ${normalizedDateHidden} no-print mt-1" data-lab="${lab}" data-loc="${loc}" ${normalizedDateValue}>
+                                <input type="date" class="date-input-review ${reviewDateHidden} no-print mt-1" data-lab="${lab}" data-loc="${loc}" ${reviewDateValue}>
+                                <div class="print-only hidden">${cellState.status}<br><small>${cellState.date || cellState.reviewDate || ''}</small></div>
+                            </div>
+                        </td>`;
+                });
+                bodyHtml += '</tr>';
+            });
+            tableBody.innerHTML = bodyHtml;
+
+            let footerHtml = '<tr><th class="px-4 py-3 text-left text-xs font-semibold text-slate-700 uppercase tracking-wider">Avance por Local</th>';
+            locations.forEach(loc => {
+                footerHtml += `<td id="progress-${loc.replace(/\.|\s/g, '-')}" class="px-4 py-3 text-left text-sm text-slate-800">0%</td>`;
+            });
+            footerHtml += '</tr>';
+            tableFoot.innerHTML = footerHtml;
+        }
+
+        function renderReviewTable() {
+            const reviewSection = document.getElementById('review-section');
+            let reviewHtml = `
+                <div class="flex justify-between items-center pb-2 border-b-2 border-amber-400 mb-4">
+                    <h2 class="text-2xl font-bold text-slate-800">⚠️ Items en Revisión</h2>
+                    <button id="printReviewButton" class="flex items-center justify-center gap-2 bg-slate-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-slate-700 active:bg-slate-800 transition-all shadow-sm no-print">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M5 1a2 2 0 0 0-2 2v1h10V3a2 2 0 0 0-2-2H5zm5 8H6a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1z"></path><path d="M0 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-1v-2a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2H2a2 2 0 0 1-2-2V7zm2.5 1a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z"></path></svg>
+                        Imprimir Revisión
+                    </button>
+                </div>
+                <div class="bg-white rounded-lg shadow-sm overflow-hidden"><div class="overflow-x-auto">
+                    <table id="review-table" class="min-w-full"><thead class="bg-slate-100"><tr>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Código</th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Laboratorio</th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Local</th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Fecha de Revisión</th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Observaciones</th>
+                    </tr></thead><tbody class="divide-y divide-slate-200">`;
+
+            let reviewItemsCount = 0;
+            laboratories.forEach(lab => {
+                locations.forEach(loc => {
+                    const cellState = matrixState[lab][loc];
+                    if (cellState.status === 'En revisión') {
+                        reviewItemsCount++;
+                        reviewHtml += `
+                            <tr class="hover:bg-slate-50">
+                                <td class="px-4 py-3 align-top">
+                                    <textarea class="review-input review-code-input text-sm no-print" placeholder="Ingresar código..." data-lab="${lab}" data-loc="${loc}" data-field="reviewCode" rows="1">${cellState.reviewCode || ''}</textarea>
+                                    <div class="print-only hidden">${cellState.reviewCode || ''}</div>
+                                </td>
+                                <td class="px-4 py-3 align-top text-sm text-slate-600">${lab}</td>
+                                <td class="px-4 py-3 align-top text-sm text-slate-600">${loc}</td>
+                                <td class="px-4 py-3 align-top">
+                                    <input type="date" class="review-input no-print" value="${cellState.reviewDate || ''}" data-lab="${lab}" data-loc="${loc}" data-field="reviewDate">
+                                    <div class="print-only hidden">${cellState.reviewDate || ''}</div>
+                                </td>
+                                <td class="px-4 py-3 align-top">
+                                    <textarea class="review-input review-observation-input text-sm no-print" placeholder="Añadir observación..." data-lab="${lab}" data-loc="${loc}" data-field="observation" rows="1">${cellState.observation || ''}</textarea>
+                                    <div class="print-only hidden">${cellState.observation || ''}</div>
+                                </td>
+                            </tr>`;
+                    }
+                });
+            });
+
+            reviewHtml += '</tbody></table></div></div>';
+            reviewSection.innerHTML = reviewHtml;
+            reviewSection.classList.toggle('hidden', reviewItemsCount === 0);
+            
+            if(reviewItemsCount > 0) {
+                 document.querySelectorAll('#review-table textarea.review-input').forEach(autoResizeTextarea);
+                 document.getElementById('printReviewButton').addEventListener('click', handlePrintReview);
+                 document.getElementById('review-table').addEventListener('input', handleReviewInputChange);
+                 document.getElementById('review-table').addEventListener('change', handleReviewInputChange);
+            }
+        }
+        
+        // --- DATA & UI UPDATES ---
+        
+        function updateAllSummaries() {
+            let counts = { normalized: 0, applicable: 0, review: 0, process: 0, na: 0 };
+            locations.forEach(loc => {
+                let locNormalized = 0, locApplicable = 0;
+                laboratories.forEach(lab => {
+                    const status = matrixState[lab][loc].status;
+                    if (status !== 'No aplica') {
+                        counts.applicable++;
+                        locApplicable++;
+                        if (status === 'Normalizado') {
+                            counts.normalized++;
+                            locNormalized++;
+                        }
+                    }
+                    if (status === 'En revisión') counts.review++;
+                    else if (status === 'En proceso') counts.process++;
+                    else if (status === 'No aplica') counts.na++;
+                });
+                const locPercentage = locApplicable > 0 ? ((locNormalized / locApplicable) * 100).toFixed(1) : 0;
+                document.getElementById(`progress-${loc.replace(/\.|\s/g, '-')}`).textContent = `${locPercentage}%`;
+            });
+
+            document.getElementById('total-labs').textContent = laboratories.length;
+            document.getElementById('normalized-labs').textContent = counts.normalized;
+            const normalizedPercentage = counts.applicable > 0 ? ((counts.normalized / counts.applicable) * 100).toFixed(1) : 0;
+            document.getElementById('normalized-percentage').textContent = `${normalizedPercentage}%`;
+            document.getElementById('review-count').textContent = counts.review;
+            document.getElementById('process-count').textContent = counts.process;
+            document.getElementById('na-count').textContent = counts.na;
+
+            renderReviewTable();
+        }
+
+        function applyUIMode() {
+            if (APP_MODE === 'visor') {
+                document.getElementById('controls').style.display = 'none';
+                document.querySelectorAll('select, input, textarea').forEach(el => {
+                    el.disabled = true;
+                });
+                 document.getElementById('review-section').innerHTML = '<p class="text-center text-slate-500">La edición de items en revisión solo está disponible en Modo Control.</p>';
+            }
+        }
+        
+        // --- UTILITY FUNCTIONS ---
+        
+        function autoResizeTextarea(textarea) {
+            textarea.style.height = 'auto';
+            textarea.style.height = textarea.scrollHeight + 'px';
+        }
+        
+        function getLocalDateString() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+        
+        // --- EVENT HANDLERS ---
+        
+        function handleStateChange(e) {
+            const { target } = e;
+            const { lab, loc } = target.dataset;
+            if (!lab || !loc) return;
+            
+            const cell = target.closest('td');
+            const state = matrixState[lab][loc];
+            const today = getLocalDateString();
+
+            if (target.classList.contains('status-selector')) {
+                state.status = target.value;
+                cell.className = `px-4 py-2 text-sm text-slate-600 status-${target.value.toLowerCase().replace(' ', '-')}`;
+                
+                const normalizedDateInput = cell.querySelector('.date-input-normalized');
+                normalizedDateInput.classList.toggle('hidden', state.status !== 'Normalizado');
+                if (state.status === 'Normalizado' && !state.date) {
+                    state.date = today;
+                    normalizedDateInput.value = today;
+                }
+
+                const reviewDateInput = cell.querySelector('.date-input-review');
+                reviewDateInput.classList.toggle('hidden', state.status !== 'En revisión');
+                if (state.status === 'En revisión' && !state.reviewDate) {
+                    state.reviewDate = today;
+                    reviewDateInput.value = today;
+                }
+            }
+
+            if (target.classList.contains('date-input-normalized')) state.date = target.value;
+            if (target.classList.contains('date-input-review')) {
+                state.reviewDate = target.value;
+                renderReviewTable();
+            }
+            
+            cell.querySelector('.print-only').innerHTML = `${state.status}<br><small>${state.date || state.reviewDate || ''}</small>`;
+            updateAllSummaries();
+        }
+
+        function handleReviewInputChange(e) {
+            const { target } = e;
+            if (target.classList.contains('review-input')) {
+                if (target.tagName.toLowerCase() === 'textarea') autoResizeTextarea(target);
+
+                const { lab, loc, field } = target.dataset;
+                if (matrixState[lab]?.[loc] && field) {
+                    matrixState[lab][loc][field] = target.value;
+                    const printElement = target.nextElementSibling;
+                    if (printElement?.classList.contains('print-only')) printElement.textContent = target.value;
+                    
+                    if (field === 'reviewDate') {
+                        const matrixInput = document.querySelector(`.date-input-review[data-lab="${lab}"][data-loc="${loc}"]`);
+                        if (matrixInput) matrixInput.value = target.value;
+                    }
+                }
+            }
+        }
+
+        function handleSearch() {
+            const filter = document.getElementById('searchInput').value.toUpperCase();
+            document.querySelectorAll('#inventory-table tbody tr').forEach(row => {
+                const labCell = row.querySelector('td:first-child');
+                if (labCell) {
+                    row.style.display = (labCell.textContent || labCell.innerText).toUpperCase().includes(filter) ? "" : "none";
+                }
+            });
+        }
+
+        async function handleSave(e) {
+            const button = e.currentTarget;
+            const originalContent = button.innerHTML;
+            button.disabled = true;
+            button.innerHTML = 'Guardando...';
+
+            const success = await saveData(matrixState);
+
+            if (success) {
+                button.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-check-lg" viewBox="0 0 16 16"><path d="M12.736 3.97a.733.733 0 0 1 1.047 0c.286.289.29.756.01 1.05L7.88 12.01a.733.733 0 0 1-1.065.02L3.217 8.384a.757.757 0 0 1 0-1.06.733.733 0 0 1 1.047 0l3.052 3.093 5.4-6.425a.247.247 0 0 1 .02-.022z"/></svg> ¡Guardado!`;
+                button.classList.replace('bg-blue-600', 'bg-green-600');
+            } else {
+                button.innerHTML = 'Error al Guardar';
+                button.classList.replace('bg-blue-600', 'bg-red-600');
+            }
+            
+            setTimeout(() => {
+                button.innerHTML = originalContent;
+                button.classList.replace(success ? 'bg-green-600' : 'bg-red-600', 'bg-blue-600');
+                button.disabled = false;
+            }, 2500);
+        }
+
+        function handleExport() {
+            const blob = new Blob([JSON.stringify(matrixState, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `datos-inventario-${new Date().toISOString().split('T')[0]}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function handleImport() {
+            document.getElementById('importFile').click();
+        }
+
+        async function processImportFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                try {
+                    const importedData = JSON.parse(event.target.result);
+                    if (confirm("¿Estás seguro de que quieres sobrescribir TODOS los datos del servidor con este archivo? Esta acción no se puede deshacer.")) {
+                        const success = await importData(importedData);
+                        if (success) {
+                            alert("¡Datos importados con éxito! La página se recargará.");
+                            location.reload();
+                        }
+                    }
+                } catch (error) {
+                    alert("El archivo seleccionado no es un JSON válido.");
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = ''; // Reset input para poder cargar el mismo archivo de nuevo
+        }
+        
+        function handlePrint() {
+            document.body.classList.remove('printing-review');
+            const printContent = document.getElementById('print-content');
+            const summarySection = document.getElementById('summary-section').cloneNode(true);
+            const mainTableClone = document.getElementById('inventory-table').cloneNode(true);
+            
+            mainTableClone.querySelectorAll('select, input, textarea').forEach(el => el.remove());
+            mainTableClone.querySelectorAll('.print-only').forEach(el => el.classList.remove('hidden'));
+            
+            const reportTitle = document.createElement('h1');
+            reportTitle.className = 'text-2xl font-bold mb-2';
+            reportTitle.textContent = 'Informe de Avance y Resultados';
+            const reportDate = document.createElement('p');
+            reportDate.className = 'text-sm mb-4 report-date';
+            reportDate.textContent = `Fecha de Reporte: ${new Date().toLocaleString('es-CL')}`;
+            
+            printContent.innerHTML = '';
+            printContent.append(reportTitle, reportDate, summarySection, mainTableClone);
+            printContent.classList.remove('hidden');
+            window.print();
+        }
+
+        function handlePrintReview() {
+            document.body.classList.add('printing-review');
+            window.print();
+        }
+
+        window.onafterprint = () => {
+             document.getElementById('print-content').classList.add('hidden');
+             document.body.classList.remove('printing-review');
+        }
+
+        // --- APP START ---
+        async function main() {
+            document.body.classList.add('loading');
+            const dataFromServer = await fetchData();
+            if (dataFromServer) {
+                 matrixState = dataFromServer;
+            }
+            initializeState();
+            renderAll();
+            document.body.classList.remove('loading');
+        
+            // --- Event Listeners ---
+            document.getElementById('searchInput').addEventListener('keyup', handleSearch);
+            document.getElementById('printButton').addEventListener('click', handlePrint);
+            document.getElementById('inventory-table').addEventListener('change', handleStateChange);
+
+            if (APP_MODE === 'control') {
+                document.getElementById('saveButton').addEventListener('click', handleSave);
+                document.getElementById('exportButton').addEventListener('click', handleExport);
+                document.getElementById('importButton').addEventListener('click', handleImport);
+                document.getElementById('importFile').addEventListener('change', processImportFile);
+            }
+        }
+        
+        main();
+    });
+    </script>
+</body>
+</html>
